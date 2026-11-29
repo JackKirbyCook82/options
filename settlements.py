@@ -14,10 +14,10 @@ from datetime import date as Date
 from datetime import timedelta as Timedelta
 from collections import OrderedDict as ODict
 
+from support.custom import NumberRange, DateRange
 from support.mixins import LoggingMixin
 from support.pipeline import Pipelines
 from support.equations import Equation
-from support.custom import NumberRange
 
 __version__ = "1.0.0"
 __author__ = "Jack Kirby Cook"
@@ -57,36 +57,37 @@ class Settlements:
 
 
 class SettlementCalculator(Equation, LoggingMixin, variables=["strike"]):
-    tau = lambda expire, today: len(nyse.valid_days(start_date=today + Timedelta(days=1), end_date=expire)) / 252
-    forward = lambda underlying, tau, interest, dividends: underlying * np.exp(np.subtract(interest, dividends) * tau)
-    strike = lambda forward, stdmoney, tau, volatility: forward * np.exp(stdmoney * volatility * np.sqrt(tau))
+    tau = lambda today, expire: len(nyse.valid_days(start_date=today + Timedelta(days=1), end_date=expire)) / 252
+    strike = lambda forward, zscore, tau, volatility: forward * np.exp(zscore * volatility * np.sqrt(tau))
+    forward = lambda underlying, expire, /, carry: carry.forward(underlying, expire)
 
-    def __init__(self, *args, today, stdmoney, **kwargs):
+    def __init__(self, *args, today, zscore, **kwargs):
         super().__init__(*args, **kwargs)
-        self.__stdmoney = stdmoney
+        self.__zscores = NumberRange.create([-zscore, +zscore])
         self.__today = today
 
     @Pipelines.Function(locator=0)
     def __call__(self, expires, /, **kwargs):
         if expires is None: return None
-        assert isinstance(expires, list) and all([isinstance(expire, Date) for expire in expires])
+        assert isinstance(expires, (DateRange, list))
+        if isinstance(expires, DateRange): expires = expires.tolist(interval=Timedelta(days=1))
         if not bool(expires): return None
         settlements = self.calculator(expires, **kwargs)
         settlements = list(settlements)
         return Settlements(settlements)
 
-    def calculator(self, expires, /, underlying, volatility, dividends, interest, **kwargs):
-        parameters = dict(underlying=underlying, volatility=volatility, dividends=dividends, interest=interest)
+    def calculator(self, expires, /, underlying, carry, volatility, **kwargs):
+        parameters = dict(today=self.today, underlying=underlying, carry=carry, volatility=volatility)
         for expire in expires:
-            minimum = self.evaluate(expire=expire, today=self.today, stdmoney=-self.stdmoney, **parameters)["strike"]
-            maximum = self.evaluate(expire=expire, today=self.today, stdmoney=+self.stdmoney, **parameters)["strike"]
-            strikes = NumberRange([minimum, maximum])
+            minimum = self.evaluate(expire=expire, zscore=-self.zscores.minimum, **parameters)["strike"]
+            maximum = self.evaluate(expire=expire, zscore=+self.zscores.maximum, **parameters)["strike"]
+            strikes = NumberRange.create([minimum, maximum])
             settlement = Settlement(expire, strikes)
             self.console(f"{expire.strftime('%Y/%m/%d')}, {strikes.minimum:.2f}->{strikes.maximum:.2f}", title="Calculated")
             yield settlement
 
     @property
-    def stdmoney(self): return self.__stdmoney
+    def zscores(self): return self.__zscores
     @property
     def today(self): return self.__today
 

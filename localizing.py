@@ -111,7 +111,7 @@ class LocalizingCalculator(LoggingMixin, ABC):
 
     def maes(self, center):
         for radius in self.localizing.maes.radii:
-            population = NumberRange([center - radius, center + radius])
+            population = NumberRange.create([center - radius, center + radius])
             yield Mae(population=population, center=center, span=radius)
 
     def adequate(self, proposed):

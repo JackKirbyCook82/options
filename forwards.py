@@ -106,6 +106,7 @@ class ForwardCalculator(LoggingMixin):
             options = options.assign(forward=forwarding.forward, discount=forwarding.discount)
             yield options
 
+    # UPDATE W/ CARRY
     def validate(self, samples, forwarding, /, underlying, tau, interest, dividends, **kwargs):
         if not np.isfinite([forwarding.forward, forwarding.discount]): raise ArgumentError()
         if forwarding.forward <= 0 or forwarding.discount <= 0: raise ArgumentError()
@@ -140,6 +141,7 @@ class ForwardCalculator(LoggingMixin):
         except ValidationError: raise RegressionError()
         return regression
 
+    # UPDATE W/ CARRY
     def secondary(self, samples, weights, /, tau, interest, **kwargs):
         discount = np.exp(- interest * tau)
         forwards = (samples["strike"] + samples["difference"] / discount).to_numpy()
@@ -154,6 +156,7 @@ class ForwardCalculator(LoggingMixin):
         except ValidationError: raise AverageCarryError()
         return carry
 
+    # UPDATE W/ CARRY
     @staticmethod
     def tertiary(*, /, underlying, tau, interest, dividends, **kwargs):
         discount = np.exp(- interest * tau)

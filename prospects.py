@@ -76,7 +76,7 @@ class Prospect(ABC, metaclass=ProspectMeta, columns="ticker expire underlying vo
 
     def __init__(self, spread, securities, *args, **kwargs):
         self.__ticker = securities["ticker"].unique()[0]
-        self.__expires = DateRange(securities["expire"].to_list())
+        self.__expires = DateRange.create(securities["expire"].to_list())
         self.__underlying = securities["underlying"].unique()[0]
         self.__volatility = securities["volatility"].unique()[0]
         self.__securities = securities
