@@ -59,7 +59,7 @@ class Settlements:
 class SettlementCalculator(Equation, LoggingMixin, variables=["strike"]):
     tau = lambda today, expire: len(nyse.valid_days(start_date=today + Timedelta(days=1), end_date=expire)) / 252
     strike = lambda forward, zscore, tau, volatility: forward * np.exp(zscore * volatility * np.sqrt(tau))
-    forward = lambda underlying, expire, /, carry: carry.forward(underlying, expire)
+    forward = lambda underlying, expire, /, dividends: dividends.forward(underlying, expire)
 
     def __init__(self, *args, today, zscore, **kwargs):
         super().__init__(*args, **kwargs)
@@ -76,8 +76,8 @@ class SettlementCalculator(Equation, LoggingMixin, variables=["strike"]):
         settlements = list(settlements)
         return Settlements(settlements)
 
-    def calculator(self, expires, /, underlying, carry, volatility, **kwargs):
-        parameters = dict(today=self.today, underlying=underlying, carry=carry, volatility=volatility)
+    def calculator(self, expires, /, underlying, dividends, volatility, **kwargs):
+        parameters = dict(today=self.today, underlying=underlying, dividends=dividends, volatility=volatility)
         for expire in expires:
             minimum = self.evaluate(expire=expire, zscore=-self.zscores.minimum, **parameters)["strike"]
             maximum = self.evaluate(expire=expire, zscore=+self.zscores.maximum, **parameters)["strike"]
