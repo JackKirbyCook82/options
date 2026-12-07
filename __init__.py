@@ -27,30 +27,7 @@ __license__ = "MIT License"
 nyse = calenders.get_calendar("NYSE")
 
 
-class TenureCalculator(DataframeEquation, LoggingMixin, variables=[]):
-    trading = lambda expire, today: pd.to_datetime(expire).apply(lambda ending: len(nyse.valid_days(start_date=pd.Timestamp(today) + pd.Timedelta(days=1), end_date=ending)))
-    business = lambda expire, today: np.busday_count(np.datetime64(today) + np.timedelta64(1, "D"), pd.to_datetime(expire).values.astype("datetime64[D]") + np.timedelta64(1, "D"))
-    calender = lambda expire, today: (pd.to_datetime(expire) - pd.Timestamp(today)).dt.days
-
-
-class MarketCalculator(DataframeEquation, LoggingMixin, variables=[]):
-    mean = lambda bid, ask, supply, demand: ((bid * demand) + (ask * supply)) / (demand + supply)
-    market = lambda bid, ask: (bid + ask) / 2
-    gap = lambda bid, ask: ask - bid
-
-
-class
-
-
-class OptionCalculator(DataframeEquation, LoggingMixin, variables=["sigma", "moneyness", "activity", "tightness", "market", "gap", "tau"]):
-
-    tau = lambda trading: (trading / 252).where(trading > 0)
-    sigma = lambda forward, strike, tau, volatility: np.abs(np.log(strike / forward)) / (volatility * np.sqrt(tau))
-    moneyness = lambda underlying, strike: np.log(underlying / strike.astype(float))
-    activity = lambda supply, demand: np.minimum(supply, demand) / (np.maximum(supply, demand) + 10)
-    tightness = lambda gap, market: gap / market
-    forward = lambda underlying, expire, /, carry: carry.forward(underlying, expire)
-
+class OptionCalculator(DataframeEquation, LoggingMixin):
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")
     def __call__(self, options, **kwargs):
@@ -60,6 +37,29 @@ class OptionCalculator(DataframeEquation, LoggingMixin, variables=["sigma", "mon
         calculated = self.execute(options, **kwargs)
         options = pd.concat([options, calculated], axis=1)
         return options
+
+
+class TenureCalculator(OptionCalculator, variables=["tau"]):
+    trading = lambda expire, today: pd.to_datetime(expire).apply(lambda ending: len(nyse.valid_days(start_date=pd.Timestamp(today) + pd.Timedelta(days=1), end_date=ending)))
+    business = lambda expire, today: np.busday_count(np.datetime64(today) + np.timedelta64(1, "D"), pd.to_datetime(expire).values.astype("datetime64[D]") + np.timedelta64(1, "D"))
+    calender = lambda expire, today: (pd.to_datetime(expire) - pd.Timestamp(today)).dt.days
+    tau = lambda trading: (trading / 252).where(trading > 0)
+
+
+class MarketCalculator(OptionCalculator, variables=["tightness", "activity", "market", "gap"]):
+    activity = lambda supply, demand: np.minimum(supply, demand) / (np.maximum(supply, demand) + 10)
+    tightness = lambda gap, market: gap / market
+    mean = lambda bid, ask, supply, demand: ((bid * demand) + (ask * supply)) / (demand + supply)
+    median = lambda bid, ask: (bid + ask) / 2
+    market = lambda median: median
+    gap = lambda bid, ask: ask - bid
+
+
+class MoneynessCalculator(OptionCalculator, variables=["forwardmoney", "spotmoney", "forwardsigma", "spotsigma"]):
+    forwardmoney = lambda forward, strike: np.log(forward / strike.astype(float))
+    spotmoney = lambda spot, strike: np.log(spot / strike.astype(float))
+    forwardsigma = lambda forwardmoney, volatility, tau: forwardmoney / (volatility * np.sqrt(tau))
+    spotsigma = lambda spotmoney, volatility, tau: spotmoney / (volatility * np.sqrt(tau))
 
 
 class SanityFilter(DataframeEquation, LoggingMixin, defaults={"size": 1}):
@@ -82,7 +82,7 @@ class SanityFilter(DataframeEquation, LoggingMixin, defaults={"size": 1}):
         return filtered
 
 
-class ViabilityMetrics(Metrics, variables=[Variables.Sigma, Variables.Tightness, Variables.Activity]): pass
+class ViabilityMetrics(Metrics, variables=[Variables.ForwardSigma, Variables.Tightness, Variables.Activity]): pass
 class ViabilityFilter(LoggingMixin):
     def __init__(self, *args, metrics, **kwargs):
         super().__init__(*args, **kwargs)
@@ -102,12 +102,12 @@ class ViabilityFilter(LoggingMixin):
         if filtered.empty: return None
         return filtered
 
-    def execute(self, options, **kwargs):
-        sigma = np.isfinite(options["sigma"]) & (options["sigma"] <= self.metrics.sigma)
-        tightness = options["tightness"] <= self.metrics.tightness
-        activity = options["activity"] >= self.metrics.activity
-        viability = sigma & tightness & activity
-        return viability
+#    def execute(self, options, **kwargs):
+#        sigma = np.isfinite(options["forwardmoney"]) & (options["forwardmoney"].abs() <= self.metrics.moneyness)
+#        tightness = options["tightness"] <= self.metrics.tightness
+#        activity = options["activity"] >= self.metrics.activity
+#        viability = sigma & tightness & activity
+#        return viability
 
     @property
     def metrics(self): return self.__metrics
