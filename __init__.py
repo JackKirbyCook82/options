@@ -94,13 +94,14 @@ class ViabilityFilter(LoggingMixin):
         if options is None: return None
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
-        measures = self.metrics(options)
-        strings = list(map(str, measures))
-        self.console(*strings, title="Filtered")
-        viability = self.execute(options, **kwargs)
-        filtered = options.where(viability).dropna(how="all", inplace=False)
-        if filtered.empty: return None
-        return filtered
+
+#        measures = self.metrics(options)
+#        strings = list(map(str, measures))
+#        self.console(*strings, title="Filtered")
+#        viability = self.execute(options, **kwargs)
+#        filtered = options.where(viability).dropna(how="all", inplace=False)
+#        if filtered.empty: return None
+#        return filtered
 
 #    def execute(self, options, **kwargs):
 #        sigma = np.isfinite(options["forwardmoney"]) & (options["forwardmoney"].abs() <= self.metrics.moneyness)
