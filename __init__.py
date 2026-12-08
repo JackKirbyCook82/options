@@ -95,20 +95,12 @@ class ViabilityFilter(LoggingMixin):
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
 
-#        measures = self.metrics(options)
+#        measures = self.metrics.measures(options)
 #        strings = list(map(str, measures))
 #        self.console(*strings, title="Filtered")
-#        viability = self.execute(options, **kwargs)
-#        filtered = options.where(viability).dropna(how="all", inplace=False)
+#        filtered = self.metrics.filter(options)
 #        if filtered.empty: return None
 #        return filtered
-
-#    def execute(self, options, **kwargs):
-#        sigma = np.isfinite(options["forwardmoney"]) & (options["forwardmoney"].abs() <= self.metrics.moneyness)
-#        tightness = options["tightness"] <= self.metrics.tightness
-#        activity = options["activity"] >= self.metrics.activity
-#        viability = sigma & tightness & activity
-#        return viability
 
     @property
     def metrics(self): return self.__metrics
