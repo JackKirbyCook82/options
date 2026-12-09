@@ -64,8 +64,8 @@ class MoneynessCalculator(OptionCalculator, variables=["forwardmoney", "spotmone
 
 class SanityFilter(DataframeEquation, LoggingMixin, defaults={"size": 1}):
     sanity = lambda supplied, demanded, bided, asked, realistic: np.logical_and.reduce([supplied, demanded, bided, asked, realistic])
-    supplied = lambda supply, *, size: supply.notna() & (supply >= size)
-    demanded = lambda demand, *, size: demand.notna() & (demand >= size)
+    supplied = lambda supply, /, size: supply.notna() & (supply >= size)
+    demanded = lambda demand, /, size: demand.notna() & (demand >= size)
     bided = lambda bid: bid.notna() & np.isfinite(bid) & (bid >= 0)
     asked = lambda ask: ask.notna() & np.isfinite(ask) & (ask >= 0)
     realistic = lambda bid, ask: ask > bid
@@ -83,7 +83,12 @@ class SanityFilter(DataframeEquation, LoggingMixin, defaults={"size": 1}):
 
 
 class ViabilityMetrics(Metrics, variables=[Variables.ForwardSigma, Variables.Tightness, Variables.Activity]): pass
-class ViabilityFilter(LoggingMixin):
+class ViabilityFilter(DataframeEquation, LoggingMixin):
+    viable = lambda money, tight, active: np.logical_or.reduce([money, tight, active])
+    money = lambda forwardsigma, /, metrics: np.isfinite(forwardsigma) & (forwardsigma.abs() <= float(metrics.forwardsigma))
+    tight = lambda tightness, /, metrics: np.isfinite(tightness) & (tightness.abs() <= float(metrics.tightness))
+    active = lambda activity, /, metrics: np.isfinite(activity) & (activity.abs() <= float(metrics.activity))
+
     def __init__(self, *args, metrics, **kwargs):
         super().__init__(*args, **kwargs)
         self.__metrics = metrics
@@ -94,13 +99,14 @@ class ViabilityFilter(LoggingMixin):
         if options is None: return None
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
-
-#        measures = self.metrics.measures(options)
-#        strings = list(map(str, measures))
-#        self.console(*strings, title="Filtered")
-#        filtered = self.metrics.filter(options)
-#        if filtered.empty: return None
-#        return filtered
+        parameters = dict(metrics=self.metrics)
+        measures = self.metrics(options)
+        strings = list(map(str, measures))
+        self.console(*strings, title="Filtered")
+        viability = self.execute(options, **parameters, **kwargs)["viability"]
+        filtered = options.where(viability).dropna(how="all", inplace=False)
+        if filtered.empty: return None
+        return filtered
 
     @property
     def metrics(self): return self.__metrics
