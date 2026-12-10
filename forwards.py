@@ -9,6 +9,7 @@ Created on Tues Mar 24 2026
 
 import numpy as np
 import pandas as pd
+from typing import Optional
 from types import SimpleNamespace
 from dataclasses import dataclass
 from itertools import product as iterprod
@@ -45,7 +46,7 @@ class ToleranceError(ValidationError): pass
 
 
 @dataclass(frozen=True, slots=True)
-class Forwarding: forward: float; discount: float; error: float
+class Forwarding: forward: float; discount: float; error: float; name: Optional[str] = None
 
 
 class ForwardCalculator(LoggingMixin):
@@ -68,16 +69,18 @@ class ForwardCalculator(LoggingMixin):
         calculated = calculated.sort_index(inplace=False)
         return calculated
 
-    def calculator(self, options, /, **kwargs):
-        assert isinstance(options, pd.DataFrame)
-        for (ticker, expire), options in options.groupby(["ticker", "expire"], sort=False, dropna=False):
-            underlying = options["underlying"].dropna(inplace=False).to_numpy()
-            try: tau = options["tau"].dropna(inplace=False).to_numpy()
-            except KeyError:
-                try: tau = options["trading"].dropna(inplace=False).to_numpy() / 252
-                except KeyError: tau = options["calender"].dropna(inplace=False).to_numpy() / 365
-            constants = dict(underlying=underlying[0], tau=tau[0])
-            assert (tau[0] == tau).all() and (underlying[0] == underlying).all()
+    def calculator(self, options, /, dividends, interest, **kwargs):
+        assert isinstance(options, pd.DataFrame) and isinstance(dividends, dict)
+        generator = options.groupby(["ticker", "expire"], sort=False, dropna=False)
+        for (ticker, expire), options in generator:
+            underlying = options["underlying"].dropna(inplace=False).to_numpy(dtype=float)
+            if len(underlying) == 0: continue
+            if pd.isna(expire): continue
+            if not np.isfinite(underlying[0]): continue
+            assert (underlying[0] == underlying).all()
+            forward = dividends[ticker].forward(underlying[0], expire)
+            discount = interest.discount(expire)
+            theoretical = Forwarding(forward, discount, np.nan, "SimpleCarry")
 
             try:
                 samples = self.samples(options, **kwargs)
@@ -88,81 +91,54 @@ class ForwardCalculator(LoggingMixin):
                 samples = samples.loc[mask]
                 weights = self.weights(samples)
                 if len(samples) >= self.samplesize:
-                    try:
-                        forwarding = self.primary(samples, weights, **constants, **kwargs)
-                        self.console(f"{ticker}, {expire.strftime('%Y/%m/%d')}", title="Regression")
-                    except ForwardError:
-                        forwarding = self.secondary(samples, weights, **constants, **kwargs)
-                        self.console(f"{ticker}, {expire.strftime('%Y/%m/%d')}", title="AverageCarray")
-
-                else:
-                    forwarding = self.secondary(samples, weights, **constants, **kwargs)
-                    self.console(f"{ticker}, {expire.strftime('%Y/%m/%d')}", title="AverageCarray")
-
-            except ForwardError:
-                forwarding = self.tertiary(**constants, **kwargs)
-                self.console(f"{ticker}, {expire.strftime('%Y/%m/%d')}", title="SimpleCarray")
-
-            options = options.assign(forward=forwarding.forward, discount=forwarding.discount)
+                    try: forwarding = self.primary(samples, weights, theoretical=theoretical, underlying=underlying)
+                    except ForwardError: forwarding = self.secondary(samples, weights, theoretical=theoretical, underlying=underlying)
+                else: forwarding = self.secondary(samples, weights, theoretical=theoretical, underlying=underlying)
+            except ForwardError: forwarding = theoretical
+            options = options.assign(spot=underlying, forward=forwarding.forward, discount=forwarding.discount)
+            self.console(f"{ticker}, {expire.strftime('%Y/%m/%d')}", title=forwarding.name)
             yield options
 
-    # UPDATE W/ CARRY
-    def validate(self, samples, forwarding, /, underlying, tau, interest, dividends, **kwargs):
-        if not np.isfinite([forwarding.forward, forwarding.discount]): raise ArgumentError()
-        if forwarding.forward <= 0 or forwarding.discount <= 0: raise ArgumentError()
-        if not np.isfinite([underlying, tau, interest, dividends]): raise ParameterError()
-        if underlying <= 0 or tau <= 0: raise ParameterError()
-
-        forward = underlying * np.exp((interest - dividends) * tau)
-        discount = np.exp(-interest * tau)
-        carry = Forwarding(forward, discount, np.nan)
-        if not np.isfinite([carry.forward, carry.discount]).all(): raise ArgumentError()
-        if carry.forward <= 0 or carry.discount <= 0: raise ArgumentError()
-
-        forward = abs(forward / carry.forward - 1.0)
-        discount = abs(discount / carry.discount - 1.0)
-        error = SimpleNamespace(forward=forward, discount=discount)
-        if error.forward > self.forwarding.forward: raise ToleranceError()
-        if error.discount > self.forwarding.discount: raise ToleranceError()
-
-        if np.isfinite(forwarding.error):
-            gaps = samples["gap"].to_numpy(dtype=float)
-            gaps = gaps[np.isfinite(gaps) & (gaps > 0)]
-            if len(gaps) == 0: raise ValidationError()
-            if forwarding.error > max(self.forwarding.error, np.median(gaps)): raise ToleranceError()
-
-    def primary(self, samples, weights, /, **kwargs):
+    def primary(self, samples, weights, /, theoretical, underlying):
         difference = samples["difference"].to_numpy()
         strikes = samples["strike"].to_numpy()
         weights = weights.to_numpy()
-        regression = self.regression(difference, strikes, weights)
-
-        try: self.validate(samples, regression, **kwargs)
+        forward, discount, error = self.regression(difference, strikes, weights)
+        forwarding = Forwarding(forward, discount, error, "Regression")
+        try: self.validate(forwarding, theoretical, samples["gaps"], underlying)
         except ValidationError: raise RegressionError()
-        return regression
+        return forwarding
 
-    # UPDATE W/ CARRY
-    def secondary(self, samples, weights, /, tau, interest, **kwargs):
-        discount = np.exp(- interest * tau)
-        forwards = (samples["strike"] + samples["difference"] / discount).to_numpy()
+    def secondary(self, samples, weights, /, theoretical, underlying):
+        forwards = (samples["strike"] + samples["difference"] / theoretical.discount).to_numpy()
         weights = weights.to_numpy(dtype=float)
         valid = (np.isfinite(forwards) & np.isfinite(weights) & (weights > 0))
         if not valid: raise AverageCarryError()
         forward = np.average(forwards[valid], weights=weights[valid])
-        carry = Forwarding(forward, discount, np.nan)
-        parameters = dict(tau=tau, interest=interest)
-
-        try: self.validate(samples, carry, **parameters, **kwargs)
+        forwarding = Forwarding(forward, theoretical.discount, np.nan, "AverageCarry")
+        try: self.validate(forwarding, theoretical, samples["gaps"], underlying)
         except ValidationError: raise AverageCarryError()
-        return carry
+        return forwarding
 
-    # UPDATE W/ CARRY
-    @staticmethod
-    def tertiary(*, /, underlying, tau, interest, dividends, **kwargs):
-        discount = np.exp(- interest * tau)
-        forward = underlying * np.exp((interest - dividends) * tau)
-        carry = Forwarding(forward, discount, np.nan)
-        return carry
+    def validate(self, forwarding, theoretical, gaps, underlying):
+        if not np.isfinite(forwarding.forward): raise ArgumentError()
+        if not np.isfinite(forwarding.discount): raise ArgumentError()
+        if forwarding.forward <= 0 or forwarding.discount <= 0: raise ArgumentError()
+        if not np.isfinite(underlying): raise ParameterError()
+        if underlying <= 0: raise ParameterError()
+        if not np.isfinite([theoretical.forward, theoretical.discount]).all(): raise ArgumentError()
+        if theoretical.forward <= 0 or theoretical.discount <= 0: raise ArgumentError()
+
+        forward = abs(forwarding.forward / theoretical.forward - 1.0)
+        discount = abs(forwarding.discount / theoretical.discount - 1.0)
+        error = SimpleNamespace(forward=forward, discount=discount)
+        if error.forward > self.forwarding.forward: raise ToleranceError()
+        if error.discount > self.forwarding.discount: raise ToleranceError()
+        if np.isfinite(forwarding.error):
+            gaps = gaps.to_numpy(dtype=float) if isinstance(gaps, pd.Series) else gaps
+            gaps = gaps[np.isfinite(gaps) & (gaps > 0)]
+            if len(gaps) == 0: raise ValidationError()
+            if forwarding.error > max(self.forwarding.error, np.median(gaps)): raise ToleranceError()
 
     @staticmethod
     def samples(options, /, **kwargs):
@@ -184,22 +160,31 @@ class ForwardCalculator(LoggingMixin):
 
     @staticmethod
     def regression(y, x, w):
-        y = np.asarray(y, dtype=float), np.asarray(x, dtype=float), np.asarray(w, dtype=float)
+        y = np.asarray(y, dtype=float)
+        x = np.asarray(x, dtype=float)
+        w = np.asarray(w, dtype=float)
+
         valid = (np.isfinite(y) & np.isfinite(x) & np.isfinite(w) & (w > 0))
         y, x, w = y[valid], x[valid], w[valid]
         if len(x) < 2 or np.unique(x).size < 2: raise SizeError()
 
+        c = np.average(x, weights=w)
+        xc = x - c
         yw = y * np.sqrt(w)
-        xw = np.column_stack([np.ones_like(x), x]) * np.sqrt(w)[:, None]
+        xw = (np.column_stack([np.ones_like(xc), xc]) * np.sqrt(w)[:, None])
+
         try: coefficients, residuals, rank, singular = (np.linalg.lstsq(xw, yw, rcond=None))
         except np.linalg.LinAlgError as error: raise LinearAlgebraError() from error
         if rank < 2: raise RankError()
 
         a, b = coefficients
-        if not np.isfinite([a, b]).all() or abs(b) < 1e-10: raise CoefficientError()
-        forward, discount = - a / b, b
-        error = np.sqrt(np.average((y - (a + b * x)) ** 2, weights=w))
-        return Forwarding(forward, discount, error)
+        if not np.isfinite([a, b]).all(): raise CoefficientError()
+        if b >= -1e-10: raise CoefficientError()
+
+        forward, discount = c - a / b, -b
+        predicted = a + b * xc
+        error = np.sqrt(np.average((y - predicted) ** 2, weights=w))
+        return forward, discount, error
 
     @staticmethod
     def weights(samples):
