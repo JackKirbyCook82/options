@@ -24,26 +24,6 @@ __copyright__ = "Copyright 2026, Jack Kirby Cook"
 __license__ = "MIT License"
 
 
-@njit(cache=True, inline="always")
-def normcdf(z): return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
-
-@njit(cache=True, inline="always")
-def normpdf(z): return math.exp(-0.5 * z * z) / math.sqrt(2.0 * math.pi)
-
-@njit(cache=True, inline="always")
-def discount(ρ, τ): return math.exp(-ρ * τ)
-
-@njit(cache=True, inline="always")
-def zitm(x, k, τ, σ, r, q):
-    if x <= 0.0 or k <= 0.0 or σ <= 0.0 or τ <= 0.0: return math.nan
-    fτσ = σ * math.sqrt(τ)
-    return (math.log(x / k) + (r - q + 0.5 * σ * σ) * τ) / fτσ
-
-@njit(cache=True, inline="always")
-def zotm(x, k, τ, σ, r, q):
-    if x <= 0.0 or k <= 0.0 or σ <= 0.0 or τ <= 0.0: return math.nan
-    fτσ = σ * math.sqrt(τ)
-    return zitm(x, k, τ, σ, r, q) - fτσ
 
 @njit(cache=True, inline="always")
 def blackscholes(x, k, τ, σ, i, r, q):
@@ -55,32 +35,6 @@ def blackscholes(x, k, τ, σ, i, r, q):
 @njit(cache=True, inline="always")
 def error(y, x, k, τ, σ, i, r, q): return blackscholes(x, k, τ, σ, i, r, q) - y
 
-@njit(cache=True, inline="always")
-def intrinsic(x, k, τ, i, r, q):
-    if i == +1: yτ = max(0.0, x * discount(q, τ) - k * discount(r, τ))
-    elif i == -1: yτ = max(0.0, k * discount(r, τ) - x * discount(q, τ))
-    return yτ
-
-@njit(cache=True, inline="always")
-def boundary(x, k, τ, i, r, q):
-    assert i == +1 or i == -1
-    if i == +1: yl = max(0.0, x * discount(q, τ) - k * discount(r, τ)); yh = x * discount(q, τ)
-    elif i == -1: yl = max(0.0, k * discount(r, τ) - x * discount(q, τ)); yh = k * discount(r, τ)
-    return yl, yh
-
-@njit(cache=True, inline="always")
-def valid(x, k, τ, i):
-    positive = (x > 0.0 and k > 0.0 and τ > 0.0)
-    option = (i == 1 or i == -1)
-    finite = (math.isfinite(x) and math.isfinite(k) and math.isfinite(τ))
-    return positive and option and finite
-
-@njit(cache=True, inline="always")
-def vega(x, k, τ, σ, i, r, q):
-    """dy/dσ"""
-    if x <= 0.0 or k <= 0.0 or τ <= 0.0 or σ <= 0.0: return 0.0
-    zx = zitm(x, k, τ, σ, r, q)
-    return x * discount(q, τ) * normpdf(zx) * math.sqrt(τ)
 
 @njit(cache=True, inline="always")
 def adaptive(x, k, τ):

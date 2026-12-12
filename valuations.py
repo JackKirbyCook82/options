@@ -7,13 +7,14 @@ Created on Tues Mar 24 2026
 
 """
 
-import math
 import numpy as np
 import pandas as pd
 from numba import njit
 
+from options.math import Method, valuations
 from finance.variables import Collection, Variables
 from finance.console import LoggingDecorators
+from support.dispatchers import ValueDispatcher
 from support.mixins import LoggingMixin
 from support.pipeline import Pipelines
 
@@ -24,68 +25,60 @@ __copyright__ = "Copyright 2026, Jack Kirby Cook"
 __license__ = "MIT License"
 
 
-@njit(cache=True, inline="always")
-def normcdf(z): return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
-
-@njit(cache=True, inline="always")
-def normpdf(z): return math.exp(-0.5 * z * z) / math.sqrt(2.0 * math.pi)
-
-@njit(cache=True, inline="always")
-def discount(ρ, τ): return math.exp(-ρ * τ)
-
-@njit(cache=True, inline="always")
-def zitm(x, k, τ, σ, r, q):
-    if x <= 0.0 or k <= 0.0 or σ <= 0.0 or τ <= 0.0: return math.nan
-    fτσ = σ * math.sqrt(τ)
-    return (math.log(x / k) + (r - q + 0.5 * σ * σ) * τ) / fτσ
-
-@njit(cache=True, inline="always")
-def zotm(x, k, τ, σ, r, q):
-    if x <= 0.0 or k <= 0.0 or σ <= 0.0 or τ <= 0.0: return math.nan
-    fτσ = σ * math.sqrt(τ)
-    return zitm(x, k, τ, σ, r, q) - fτσ
-
-@njit(cache=True, inline="always")
-def valid(x, k, τ, i, r, q):
-    positive = (x > 0.0 and k > 0.0 and τ > 0.0)
-    option = (i == 1 or i == -1)
-    finite = (math.isfinite(x) and math.isfinite(k) and math.isfinite(τ) and math.isfinite(r) and math.isfinite(q))
-    return positive and option and finite
-
-@njit(cache=True, inline="always")
-def value(x, k, τ, σ, i, r, q):
-    if not valid(x, k, τ, i, r, q) or σ <= 0.0 or not math.isfinite(σ): return math.nan
-    zx = zitm(x, k, τ, σ, r, q)
-    zk = zx - σ * math.sqrt(τ)
-    return i * (x * discount(q, τ) * normcdf(i * zx) - k * discount(r, τ) * normcdf(i * zk))
-
-
 @njit(cache=True)
-def calculation(x, k, τ, σ, i, r, q):
+def blackscholes(x, k, τ, σ, i, r, q):
     y = np.empty(len(x), dtype=np.float64)
     for idx in range(len(x)):
-        y[idx] = value(x[idx], k[idx], τ[idx], σ[idx], i[idx], r, q)
+        y[idx] = valuations.blackscholes(x[idx], k[idx], τ[idx], σ[idx], i[idx], r[ix], q[ix])
+    return y
+
+@njit(cache=True)
+def black76(x, k, τ, σ, i, b):
+    y = np.empty(len(x), dtype=np.float64)
+    for idx in range(len(x)):
+        y[idx] = valuations.black76(x[idx], k[idx], τ[idx], σ[idx], i[idx], b[idx])
     return y
 
 
 class ValuationCalculator(LoggingMixin):
-
-    # UPDATE W? CARRY
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")
-    def __call__(self, options, /, interest, dividends, volatility, valuation, **kwargs):
+    def __call__(self, options, /, method, valuation, **kwargs):
         if options is None: return None
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
-        x = options["underlying"].to_numpy(np.float64)
+        method = Method(method) if isinstance(method, str) else method
+        options[valuation] = self.execute(options, method=method, **kwargs)
+        return options
+
+    @ValueDispatcher(locator="method")
+    def execute(self, options, /, method, volatility, **kwargs): raise ValueError(method)
+
+    @execute.register(Method.BlackScholes)
+    def blackscholes(self, options, /, volatility, **kwargs):
+        xo = options["spot"].to_numpy(np.float64)
         k = options["strike"].to_numpy(np.float64)
         i = options["right"].apply(int).to_numpy(np.int8)
         σ = options[volatility].to_numpy(np.float64)
-        try: τ = options["tau"].dropna(inplace=False).to_numpy()
-        except KeyError:
-            try: τ = options["trading"].dropna(inplace=False).to_numpy() / 252
-            except KeyError: τ = options["calender"].dropna(inplace=False).to_numpy() / 365
-        options[valuation] = calculation(x, k, τ, σ, i, float(interest), float(dividends))
-        return options
+        τ = options["tau"].to_numpy(np.float64)
+        r = options["interest"].to_numpy(np.float64)
+        q = options["dividends"].to_numpy(np.float64)
+        return blackscholes(xo, k, τ, σ, i, r, q)
+
+    @execute.register(Method.Black76)
+    def black76(self, options, /, volatility, **kwargs):
+        xt = options["forward"].to_numpy(np.float64)
+        k = options["strike"].to_numpy(np.float64)
+        i = options["right"].apply(int).to_numpy(np.int8)
+        σ = options[volatility].to_numpy(np.float64)
+        τ = options["tau"].to_numpy(np.float64)
+        b = options["discount"].to_numpy(np.float64)
+        return black76(xt, k, τ, σ, i, b)
+
+
+
+
+
+
 
 
