@@ -7,13 +7,14 @@ Created on Tues Mar 24 2026
 
 """
 
-import math
 import numpy as np
 import pandas as pd
 from numba import njit
 
+from options.math import Method, volatility
 from finance.variables import Collection, Variables
 from finance.console import LoggingDecorators
+from support.dispatchers import ValueDispatcher
 from support.mixins import LoggingMixin
 from support.pipeline import Pipelines
 
@@ -24,105 +25,18 @@ __copyright__ = "Copyright 2026, Jack Kirby Cook"
 __license__ = "MIT License"
 
 
-
-@njit(cache=True, inline="always")
-def blackscholes(x, k, τ, σ, i, r, q):
-    if not valid(x, k, τ, i) or σ <= 0.0 or not math.isfinite(σ): return math.nan
-    zx = zitm(x, k, τ, σ, r, q)
-    zk = zx - σ * math.sqrt(τ)
-    return i * (x * discount(q, τ) * normcdf(i * zx) - k * discount(r, τ) * normcdf(i * zk))
-
-@njit(cache=True, inline="always")
-def error(y, x, k, τ, σ, i, r, q): return blackscholes(x, k, τ, σ, i, r, q) - y
-
-
-@njit(cache=True, inline="always")
-def adaptive(x, k, τ):
-    xk = abs(math.log(x / k))
-    τ = max(τ, 1.0 / 252.0)
-    return min(math.sqrt((10.0 + 2.0 * xk) / τ), 20.0)
-
-@njit(cache=True, inline="always")
-def brenner(y, x, k, τ, i, r, q, /, low, high):
-    yτ = intrinsic(x, k, τ, i, r, q)
-    dy = max(y - yτ, 1e-12)
-    xq = max(x * discount(q, τ), 1e-12)
-    σ = math.sqrt(2.0 * math.pi / max(τ, 1e-12)) * dy / xq
-    if not math.isfinite(σ): σ = 0.2
-    if σ < low: σ = low
-    if σ > high: σ = high
+@njit(cache=True)
+def blackscholes(yo, xo, k, τ, i, r, q, /, low, high, tol, iters):
+    σ = np.empty(len(yo), dtype=np.float64)
+    for idx in range(len(yo)):
+        σ[idx] = volatility.blackscholes.implied(yo[idx], xo[idx], k[idx], τ[idx], i[idx], r[idx], q[idx], low=low, high=high, tol=tol, iters=iters)
     return σ
 
 @njit(cache=True)
-def newton(y, x, k, τ, i, r, q, /, low, high, tol, iters):
-    σ = brenner(y, x, k, τ, i, r, q, low, high)
-    for _ in range(iters):
-        err = error(y, x, k, τ, σ, i, r, q)
-        if abs(err) <= tol: return σ
-        dydσ = vega(x, k, τ, σ, i, r, q)
-        if not math.isfinite(dydσ) or dydσ <= 1e-12: return math.nan
-        step = err / dydσ
-        limit = 0.5 * max(σ, 0.10)
-        if step > limit: step = limit
-        elif step < -limit: step = -limit
-        update = σ - step
-        if not math.isfinite(update): return math.nan
-        if update <= low: update = 0.5 * (σ + low)
-        elif update >= high: update = 0.5 * (σ + high)
-        if abs(update - σ) <= 1e-10: return update
-        σ = update
-    return math.nan
-
-@njit(cache=True)
-def bisection(y, x, k, τ, i, r, q, /, low, high, tol, iters):
-    yl = error(y, x, k, τ, low, i, r, q)
-    yh = error(y, x, k, τ, high, i, r, q)
-    if not math.isfinite(yl) or not math.isfinite(yh): return math.nan
-    if yl == 0.0: return low
-    if yh == 0.0: return high
-    if yl * yh > 0.0: return math.nan
-    a, b = low, high
-    fa, fb = yl, yh
-    for _ in range(iters):
-        m = 0.5 * (a + b)
-        fm = error(y, x, k, τ, m, i, r, q)
-        if not math.isfinite(fm): return math.nan
-        if abs(fm) <= tol or (b - a) <= 1e-10: return m
-        if fa * fm <= 0.0: b, fb = m, fm
-        else: a, fa = m, fm
-    return 0.5 * (a + b)
-
-@njit(cache=True)
-def fitting(y, x, k, τ, i, r, q, /, low, high, tol, iters):
-    assert i == 1 or i == -1
-    σl, σh = low, high
-    for _ in range(iters):
-        σml = σl + (σh - σl) / 3.0
-        σmh = σh - (σh - σl) / 3.0
-        yml = abs(error(y, x, k, τ, σml, i, r, q))
-        ymh = abs(error(y, x, k, τ, σmh, i, r, q))
-        if yml < ymh: σh = σmh
-        else: σl = σml
-        if (σh - σl) < tol: break
-    return 0.5 * (σl + σh)
-
-@njit(cache=True)
-def implied(y, x, k, τ, i, r, q, /, low, high, tol, iters):
-    if not valid(x, k, τ, i) or low <= 0.0 or high <= low: return math.nan
-    yl, yh = boundary(x, k, τ, i, r, q)
-    if y < yl - tol or y > yh + tol: return math.nan
-    σh = min(high, adaptive(x, k, τ))
-    if σh <= low: σh = high
-    σ = newton(y, x, k, τ, i, r, q, low=low, high=σh, tol=tol, iters=iters)
-    if math.isfinite(σ): return σ
-    return bisection(y, x, k, τ, i, r, q, low=low, high=σh, tol=tol, iters=max(100, iters))
-
-
-@njit(cache=True)
-def calculation(y, x, k, τ, i, r, q, /, low, high, tol, iters):
-    σ = np.empty(len(y), dtype=np.float64)
-    for idx in range(len(y)):
-        σ[idx] = implied(y[idx], x[idx], k[idx], τ[idx], i[idx], r, q, low=low, high=high, tol=tol, iters=iters)
+def black76(yo, xt, k, τ, i, b, /, low, high, tol, iters):
+    σ = np.empty(len(yo), dtype=np.float64)
+    for idx in range(len(yo)):
+        σ[idx] = volatility.black76.implied(yo[idx], xt[idx], k[idx], τ[idx], i[idx], b[idx], low=low, high=high, tol=tol, iters=iters)
     return σ
 
 
@@ -131,23 +45,41 @@ class ImpliedVolatilityCalculator(LoggingMixin):
         super().__init__(*args, **kwargs)
         self.__hyperparams = dict(low=low, high=high, tol=tol, iters=iters)
 
-    # UPDATE W? CARRY
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")
-    def __call__(self, options, /, interest, dividends, price, **kwargs):
+    def __call__(self, options, /, method, valuation, **kwargs):
         if options is None: return None
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
-        x = options["underlying"].to_numpy(np.float64)
-        y = options[price].to_numpy(np.float64)
+        method = Method(method) if isinstance(method, str) else method
+        options[valuation] = self.execute(options, method=method, **kwargs)
+        return options
+
+    @ValueDispatcher(locator="method")
+    def execute(self, options, /, method, price, **kwargs): raise ValueError(method)
+
+    @execute.register(Method.BlackScholes)
+    def blackscholes(self, options, /, price, **kwargs):
+        yo = options[price].to_numpy(np.float64)
+        xo = options["spot"].to_numpy(np.float64)
         k = options["strike"].to_numpy(np.float64)
         i = options["right"].apply(int).to_numpy(np.int8)
-        try: τ = options["tau"].dropna(inplace=False).to_numpy()
-        except KeyError:
-            try: τ = options["trading"].dropna(inplace=False).to_numpy() / 252
-            except KeyError: τ = options["calender"].dropna(inplace=False).to_numpy() / 365
-        options["implied"] = calculation(y, x, k, τ, i, float(interest), float(dividends), **self.hyperparams)
-        return options
+        σ = options[volatility].to_numpy(np.float64)
+        τ = options["tau"].to_numpy(np.float64)
+        r = options["interest"].to_numpy(np.float64)
+        q = options["dividends"].to_numpy(np.float64)
+        return blackscholes(yo, xo, k, τ, i, r, q, **self.hyperparams)
+
+    @execute.register(Method.Black76)
+    def black76(self, options, /, price, **kwargs):
+        yo = options[price].to_numpy(np.float64)
+        xt = options["forward"].to_numpy(np.float64)
+        k = options["strike"].to_numpy(np.float64)
+        i = options["right"].apply(int).to_numpy(np.int8)
+        σ = options[volatility].to_numpy(np.float64)
+        τ = options["tau"].to_numpy(np.float64)
+        b = options["discount"].to_numpy(np.float64)
+        return black76(yo, xt, k, τ, i, b, **self.hyperparams)
 
     @property
     def hyperparams(self): return self.__hyperparams

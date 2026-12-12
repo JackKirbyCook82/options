@@ -26,18 +26,18 @@ __license__ = "MIT License"
 
 
 @njit(cache=True)
-def blackscholes(x, k, τ, σ, i, r, q):
-    y = np.empty(len(x), dtype=np.float64)
-    for idx in range(len(x)):
-        y[idx] = valuations.blackscholes(x[idx], k[idx], τ[idx], σ[idx], i[idx], r[ix], q[ix])
-    return y
+def blackscholes(xo, k, τ, σ, i, r, q):
+    yo = np.empty(len(xo), dtype=np.float64)
+    for idx in range(len(xo)):
+        yo[idx] = valuations.blackscholes.extrinsic(xo[idx], k[idx], τ[idx], σ[idx], i[idx], r[idx], q[idx])
+    return yo
 
 @njit(cache=True)
-def black76(x, k, τ, σ, i, b):
-    y = np.empty(len(x), dtype=np.float64)
-    for idx in range(len(x)):
-        y[idx] = valuations.black76(x[idx], k[idx], τ[idx], σ[idx], i[idx], b[idx])
-    return y
+def black76(xt, k, τ, σ, i, b):
+    yo = np.empty(len(xt), dtype=np.float64)
+    for idx in range(len(xt)):
+        yo[idx] = valuations.black76.extrinsic(xt[idx], k[idx], τ[idx], σ[idx], i[idx], b[idx])
+    return yo
 
 
 class ValuationCalculator(LoggingMixin):

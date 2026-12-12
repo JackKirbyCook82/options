@@ -7,7 +7,6 @@ Created on Tues Mar 24 2026
 
 """
 
-import math
 import numpy as np
 import pandas as pd
 from numba import njit
