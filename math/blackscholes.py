@@ -61,11 +61,11 @@ def extrinsic(xo, k, τ, σ, i, r, q):
     zk = zx - σ * math.sqrt(τ)
     return i * (xo * discount(q, τ) * normcdf(i * zx) - k * discount(r, τ) * normcdf(i * zk))
 
-@njit(cache=True, inline="always")
-def boundary(xo, k, τ, σ, i, r, q):
-    yl = intrinsic(xo, k, τ, i, r, q)
-    yh = xo * discount(q, τ) if i == 1 else k * discount(r, τ)
-    return yl, yh
+ @njit(cache=True, inline="always")
+ def boundary(xo, k, τ, i, r, q):
+     yl = intrinsic(xo, k, τ, i, r, q)
+     yh = xo * discount(q, τ) if i == 1 else k * discount(r, τ)
+     return yl, yh
 
 
 @njit(cache=True, inline="always")
@@ -202,7 +202,7 @@ def implied(yo, xo, k, τ, i, r, q, /, low, high, tol, iters):
     if not valid(xo, k, τ, i, r, q): return math.nan
     if not math.isfinite(yo) or yo < 0.0: return math.nan
     if low <= 0.0 or high <= low: return math.nan
-    yl, yh = boundary(xo, k, τ, None, i, r, q)
+    yl, yh = boundary(xo, k, τ, i, r, q)
     if yo < yl - tol or yo > yh + tol: return math.nan
     if abs(yo - yl) <= tol: return 0.0
     σh = min(high, adaptive(xo, k, τ))

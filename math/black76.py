@@ -62,17 +62,45 @@ def extrinsic(xt, k, τ, σ, i, b):
     return i * b * (xt * normcdf(i * zx) - k * normcdf(i * zk))
 
 @njit(cache=True, inline="always")
-def boundary(xt, k, τ, σ, i, b):
+def boundary(xt, k, τ, i, b):
     yl = intrinsic(xt, k, τ, i, b)
     yh = b * xt if i == 1 else b * k
     return yl, yh
 
 
 @njit(cache=True, inline="always")
+def delta(xt, k, τ, σ, i, b):
+    pass
+
+@njit(cache=True, inline="always")
+def gamma(xt, k, τ, σ, i, b):
+    pass
+
+@njit(cache=True, inline="always")
+def theta(xt, k, τ, σ, i, b):
+    pass
+
+@njit(cache=True, inline="always")
+def rho(xt, k, τ, σ, i, b):
+    pass
+
+@njit(cache=True, inline="always")
 def vega(xt, k, τ, σ, i, b):
     if not valid(xt, k, τ, σ, i, b): return math.nan
     zx = zitm(xt, k, τ, σ, i, b)
     return b * xt * normpdf(zx) * math.sqrt(τ)
+
+@njit(cache=True, inline="always")
+def vomma(xt, k, τ, σ, i, b):
+    pass
+
+@njit(cache=True, inline="always")
+def vanna(xt, k, τ, σ, i, b):
+    pass
+
+@njit(cache=True, inline="always")
+def charm(xt, k, τ, σ, i, b):
+    pass
 
 
 @njit(cache=True, inline="always")
@@ -142,7 +170,7 @@ def implied(yo, xt, k, τ, i, b, /, low, high, tol, iters):
     if not valid(xt, k, τ, i, b): return math.nan
     if not math.isfinite(yo) or yo < 0.0: return math.nan
     if low <= 0.0 or high <= low: return math.nan
-    yl, yh = boundary(xt, k, τ, None, i, b)
+    yl, yh = boundary(xt, k, τ, i, b)
     if yo < yl - tol or yo >= yh: return math.nan
     if abs(yo - yl) <= tol: return 0.0
     σh = min(high, adaptive(xt, k, τ))
