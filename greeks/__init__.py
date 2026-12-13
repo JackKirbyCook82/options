@@ -3,14 +3,17 @@
 Created on Tues Mar 24 2026
 @name:   Greek Objects
 @author: Jack Kirby Cook
-@file:   options/greeks.py
+@file:   options/greeks/__init__.py
 
 """
 
 import numpy as np
 import pandas as pd
+import enum as Enum
 from numba import njit
 
+import options.greeks.blackscholes as bsm
+import options.greeks.black76 as b76
 from finance.variables import Collection, Variables
 from finance.console import LoggingDecorators
 from support.mixins import LoggingMixin
@@ -21,6 +24,14 @@ __author__ = "Jack Kirby Cook"
 __all__ = ["GreekCalculator"]
 __copyright__ = "Copyright 2026, Jack Kirby Cook"
 __license__ = "MIT License"
+
+
+@njit(cache=True)
+def delta(xo, k, τ, σ, i, r, q, b):
+    Δ = np.empty(len(xo), dtype=np.float64)
+    for idx in range(len(xo)):
+        Δ[idx] = bsm.extrinsic(xo[idx], k[idx], τ[idx], σ[idx], i[idx], r[idx], q[idx])
+    return Δ
 
 
 @njit(cache=True)
@@ -46,17 +57,16 @@ def calculation(x, k, τ, σ, i, r, q):
     return Δ, Γ, Θ, Ρ, V, Φ, Ψ, Χ
 
 
-class GreekError(Exception): pass
+class GreekMethod(Enum): BLACKSCHOLES, BLACK76 = range(2)
 class GreekCalculator(LoggingMixin):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, method, signature, **kwargs):
         super().__init__(*args, **kwargs)
-        calculated = ["delta", "gamma", "theta", "rho", "vega", "vomma", "vanna", "charm"]
-        requesting = kwargs.get("greeks", calculated)
-        if any([greek not in calculated for greek in requesting]): raise GreekError()
-        self.__calculated = calculated
-        self.__requesting = requesting
+        volatility, greeks = str(signature).split('->')
+        greeks = str(greeks).split(",")
+        self.__volatility = volatility
+        self.__greeks = greeks
+        self.__method = method
 
-    # UPDATE W? CARRY
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")
     def __call__(self, options, /, interest, dividends, volatility, **kwargs):
@@ -79,9 +89,10 @@ class GreekCalculator(LoggingMixin):
         return options
 
     @property
-    def calculated(self): return self.__calculated
+    def volatility(self): return self.__volatility
     @property
-    def requesting(self): return self.__requesting
-
+    def greeks(self): return self.__greeks
+    @property
+    def method(self): return self.__method
 
 
