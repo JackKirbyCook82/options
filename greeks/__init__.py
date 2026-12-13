@@ -16,7 +16,6 @@ import options.greeks.blackscholes as bsm
 import options.greeks.black76 as b76
 from finance.variables import Collection, Variables
 from finance.console import LoggingDecorators
-from options.targets import Greeks
 from support.dispatchers import ValueDispatcher
 from support.mixins import LoggingMixin
 from support.pipeline import Pipelines
@@ -114,24 +113,28 @@ def charm_blackscholes(xo, k, τ, σ, i, r, q):
     return Χ
 
 
-class GreekMethod(Enum): BLACKSCHOLES, BLACK76 = range(2)
+class GreekAlgorithm(Enum): BLACKSCHOLES, BLACK76 = range(2)
 class GreekError(Exception): pass
+class GreekAlgorithmError(GreekError): pass
+class GreekFunctionError(GreekError): pass
 
 
 blackscholes = {"delta": delta_blackscholes, "gamma": gamma_blackscholes, "theta": theta_blackscholes, "rho": rho_blackscholes, "vega": vega_blackscholes, "vomma": vomma_blackscholes, "vanna": vanna_blackscholes, "charm": charm_blackscholes}
 black76 = {"delta": delta_black76, "gamma": gamma_black76, "vega": vega_black76, "vomma": vomma_black76, "vanna": vanna_black76}
-functions = {GreekMethod.BLACKSCHOLES: blackscholes, GreekMethod.BLACK76: black76}
+algorithms = {GreekAlgorithm.BLACKSCHOLES: blackscholes, GreekAlgorithm.BLACK76: black76}
 
 
 class GreekCalculator(LoggingMixin):
-    def __init__(self, *args, method, signature, **kwargs):
+    def __init__(self, *args, algorithm, signature, **kwargs):
         super().__init__(*args, **kwargs)
         volatility, greeks = str(signature).split('->')
         greeks = str(greeks).split(",")
-        greeks = {greek: functions[method][greek] for greek in greeks}
+        if algorithm not in algorithms.keys(): raise GreekFunctionError()
+        try: greeks = {greek: algorithms[algorithm][greek] for greek in greeks}
+        except KeyError: raise GreekAlgorithmError()
         self.__volatility = volatility
         self.__greeks = greeks
-        self.__method = method
+        self.__algorithm = algorithm
 
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")
@@ -139,15 +142,15 @@ class GreekCalculator(LoggingMixin):
         if options is None: return None
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
-        greeks = self.execute(options, method=self.method, **kwargs)
-        greeks = pd.DataFrame(list(greeks), index=options.index)
+        greeks = self.execute(options, algorithm=self.algorithm, **kwargs)
+        greeks = pd.DataFrame(dict(greeks), index=options.index)
         options = pd.concat([options, greeks], axis=1)
         return options
 
-    @ValueDispatcher(locator="method")
-    def execute(self, options, /, method, **kwargs): raise ValueError(method)
+    @ValueDispatcher(locator="algorithm")
+    def execute(self, options, /, algorithm, **kwargs): raise ValueError(algorithm)
 
-    @execute.register(GreekMethod.BLACKSCHOLES)
+    @execute.register(GreekAlgorithm.BLACKSCHOLES)
     def blackscholes(self, options, /, **kwargs):
         σ = options[self.volatility].to_numpy(np.float64)
         xo = options["spot"].to_numpy(np.float64)
@@ -159,7 +162,7 @@ class GreekCalculator(LoggingMixin):
         for greek, function in self.greeks.items():
             yield greek, function(xo, k, τ, σ, i, r, q)
 
-    @execute.register(GreekMethod.BLACK76)
+    @execute.register(GreekAlgorithm.BLACK76)
     def black76(self, options, /, **kwargs):
         σ = options[self.volatility].to_numpy(np.float64)
         xt = options["forward"].to_numpy(np.float64)
@@ -174,8 +177,8 @@ class GreekCalculator(LoggingMixin):
     @property
     def volatility(self): return self.__volatility
     @property
-    def greeks(self): return self.__greeks
+    def algorithm(self): return self.__algorithm
     @property
-    def method(self): return self.__method
+    def greeks(self): return self.__greeks
 
 
