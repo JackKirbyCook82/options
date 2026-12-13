@@ -29,17 +29,15 @@ __license__ = "MIT License"
 
 
 @njit(cache=True)
-def blackscholes(xo, k, τ, σ, i, r, q):
+def valuation_blackscholes(xo, k, τ, σ, i, r, q):
     yo = np.empty(len(xo), dtype=np.float64)
-    for idx in range(len(xo)):
-        yo[idx] = bsm.extrinsic(xo[idx], k[idx], τ[idx], σ[idx], i[idx], r[idx], q[idx])
+    for idx in range(len(xo)): yo[idx] = bsm.extrinsic(xo[idx], k[idx], τ[idx], σ[idx], i[idx], r[idx], q[idx])
     return yo
 
 @njit(cache=True)
-def black76(xo, k, τ, σ, i, b):
-    yo = np.empty(len(xo), dtype=np.float64)
-    for idx in range(len(xo)):
-        yo[idx] = bsm.extrinsic(xo[idx], k[idx], τ[idx], σ[idx], i[idx], b[idx])
+def valuation_black76(xt, k, τ, σ, i, b):
+    yo = np.empty(len(xt), dtype=np.float64)
+    for idx in range(len(xt)): yo[idx] = bsm.extrinsic(xt[idx], k[idx], τ[idx], σ[idx], i[idx], b[idx])
     return yo
 
 
@@ -66,24 +64,24 @@ class ValuationCalculator(LoggingMixin):
 
     @execute.register(ValuationMethod.BLACKSCHOLES)
     def blackscholes(self, options, /, **kwargs):
+        σ = options[self.volatility].to_numpy(np.float64)
         xo = options["spot"].to_numpy(np.float64)
         k = options["strike"].to_numpy(np.float64)
         i = options["right"].apply(int).to_numpy(np.int8)
-        σ = options[self.volatility].to_numpy(np.float64)
         τ = options["tau"].to_numpy(np.float64)
         r = options["interest"].to_numpy(np.float64)
         q = options["dividends"].to_numpy(np.float64)
-        return blackscholes(xo, k, τ, σ, i, r, q)
+        return valuation_blackscholes(xo, k, τ, σ, i, r, q)
 
     @execute.register(ValuationMethod.BLACK76)
     def black76(self, options, /, **kwargs):
-        xo = options["spot"].to_numpy(np.float64)
+        σ = options[self.volatility].to_numpy(np.float64)
+        xt = options["forward"].to_numpy(np.float64)
         k = options["strike"].to_numpy(np.float64)
         i = options["right"].apply(int).to_numpy(np.int8)
-        σ = options[self.volatility].to_numpy(np.float64)
         τ = options["tau"].to_numpy(np.float64)
         b = options["discount"].to_numpy(np.float64)
-        return black76(xo, k, τ, σ, i, b)
+        return valuation_black76(xt, k, τ, σ, i, b)
 
     @property
     def volatility(self): return self.__volatility
