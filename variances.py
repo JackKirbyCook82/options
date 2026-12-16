@@ -89,9 +89,9 @@ class StatisticsCalculator(LoggingMixin):
 
 
 class VarianceCalculator(DataframeEquation, LoggingMixin):
-    tau = lambda expire, today: pd.to_datetime(expire).apply(lambda ending: len(nyse.valid_days(start_date=pd.Timestamp(today) + pd.Timedelta(days=1), end_date=ending))) / 252
-    mae = lambda forward, strike: np.log(forward / strike.astype(float))
-    tiv = lambda implied, tau: tau * np.square(implied)
+#    tau = lambda expire, today: pd.to_datetime(expire).apply(lambda ending: len(nyse.valid_days(start_date=pd.Timestamp(today) + pd.Timedelta(days=1), end_date=ending))) / 252
+#    mae = lambda forward, strike: np.log(forward / strike.astype(float))
+#    tiv = lambda implied, tau: tau * np.square(implied)
 
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")

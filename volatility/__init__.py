@@ -9,20 +9,20 @@ Created on Tues Mar 24 2026
 
 import numpy as np
 import pandas as pd
-from enum import Enum
 from numba import njit
 
 import options.volatility.blackscholes as bsm
 import options.volatility.black76 as b76
 from finance.variables import Collection, Variables
 from finance.console import LoggingDecorators
+from finance.enumerations import Enumerations
 from support.dispatchers import ValueDispatcher
 from support.mixins import LoggingMixin
 from support.pipeline import Pipelines
 
 __version__ = "1.0.0"
 __author__ = "Jack Kirby Cook"
-__all__ = ["VolatilityMethod", "VolatilityCalculator"]
+__all__ = ["VolatilityCalculator"]
 __copyright__ = "Copyright 2026, Jack Kirby Cook"
 __license__ = "MIT License"
 
@@ -40,12 +40,10 @@ def volatility_black76(yo, xt, k, τ, i, b, /, low, high, tol, iters):
     return σ
 
 
-class VolatilityAlgorithm(Enum): BLACKSCHOLES, BLACK76 = range(2)
 class VolatilityError(Exception): pass
 class VolatilityAlgorithmError(VolatilityError): pass
 
 
-class VolatilityMethod(Enum): BLACKSCHOLES, BLACK76 = range(2)
 class VolatilityCalculator(LoggingMixin):
     def __init__(self, *args, algorithm, signature, low=1e-4, high=5.0, tol=1e-10, iters=10, **kwargs):
         super().__init__(*args, **kwargs)
@@ -57,7 +55,7 @@ class VolatilityCalculator(LoggingMixin):
 
     @Pipelines.Function(locator=0)
     @LoggingDecorators.Function(Collection[Variables.Ticker], Collection[Variables.Expire], title="Calculated")
-    def __call__(self, options, /, method, volatility, **kwargs):
+    def __call__(self, options, /, method, **kwargs):
         if options is None: return None
         assert isinstance(options, pd.DataFrame)
         if options.empty: return None
@@ -67,7 +65,7 @@ class VolatilityCalculator(LoggingMixin):
     @ValueDispatcher(locator="algorithm")
     def execute(self, options, /, method, **kwargs): raise ValueError(method)
 
-    @execute.register(VolatilityAlgorithm.BLACKSCHOLES)
+    @execute.register(Enumerations.BLACKSCHOLES)
     def blackscholes(self, options, /, **kwargs):
         yo = options[self.valuation].to_numpy(np.float64)
         xo = options["spot"].to_numpy(np.float64)
@@ -78,7 +76,7 @@ class VolatilityCalculator(LoggingMixin):
         q = options["dividends"].to_numpy(np.float64)
         return volatility_blackscholes(yo, xo, k, τ, i, r, q, **self.hyperparams)
 
-    @execute.register(VolatilityAlgorithm.BLACK76)
+    @execute.register(Enumerations.BLACK76)
     def black76(self, options, /, **kwargs):
         yo = options[self.valuation].to_numpy(np.float64)
         xt = options["forward"].to_numpy(np.float64)

@@ -56,8 +56,8 @@ class MarketCalculator(OptionCalculator, variables=["tightness", "activity", "ma
 
 
 class MoneynessCalculator(OptionCalculator, variables=["forwardmoney", "spotmoney", "forwardsigma", "spotsigma"]):
-    forwardmoney = lambda forward, strike: np.log(forward / strike.astype(float))
-    spotmoney = lambda spot, strike: np.log(spot / strike.astype(float))
+    forwardmoney = lambda forward, strike: np.abs(np.log(forward / strike.astype(float)))
+    spotmoney = lambda spot, strike: np.abs(np.log(spot / strike.astype(float)))
     forwardsigma = lambda forwardmoney, volatility, tau: forwardmoney / (volatility * np.sqrt(tau))
     spotsigma = lambda spotmoney, volatility, tau: spotmoney / (volatility * np.sqrt(tau))
 
@@ -85,9 +85,9 @@ class SanityFilter(DataframeEquation, LoggingMixin, defaults={"size": 1}):
 class ViabilityMetrics(Metrics, variables=[Variables.ForwardSigma, Variables.Tightness, Variables.Activity]): pass
 class ViabilityFilter(DataframeEquation, LoggingMixin):
     viable = lambda money, tight, active: np.logical_or.reduce([money, tight, active])
-    money = lambda forwardsigma, /, metrics: np.isfinite(forwardsigma) & (forwardsigma.abs() <= float(metrics.forwardsigma))
-    tight = lambda tightness, /, metrics: np.isfinite(tightness) & (tightness.abs() <= float(metrics.tightness))
-    active = lambda activity, /, metrics: np.isfinite(activity) & (activity.abs() <= float(metrics.activity))
+    money = lambda forwardsigma, /, metrics: np.isfinite(forwardsigma) & (forwardsigma <= float(metrics.forwardsigma))
+    tight = lambda tightness, /, metrics: np.isfinite(tightness) & (tightness <= float(metrics.tightness))
+    active = lambda activity, /, metrics: np.isfinite(activity) & (activity <= float(metrics.activity))
 
     def __init__(self, *args, metrics, **kwargs):
         super().__init__(*args, **kwargs)

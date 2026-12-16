@@ -71,6 +71,7 @@ class SettlementCalculator(Equation, LoggingMixin, variables=["strike"]):
         if expires is None: return None
         assert isinstance(expires, (DateRange, list))
         if isinstance(expires, DateRange): expires = expires.tolist(interval=Timedelta(days=1))
+        assert all([isinstance(expire, Date) for expire in expires])
         if not bool(expires): return None
         settlements = self.calculator(expires, **kwargs)
         settlements = list(settlements)

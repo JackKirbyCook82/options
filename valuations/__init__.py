@@ -10,20 +10,20 @@ Created on Tues Mar 24 2026
 
 import numpy as np
 import pandas as pd
-from enum import Enum
 from numba import njit
 
 import options.valuations.blackscholes as bsm
 import options.valuations.black76 as b76
 from finance.variables import Collection, Variables
 from finance.console import LoggingDecorators
+from finance.enumerations import Enumerations
 from support.dispatchers import ValueDispatcher
 from support.mixins import LoggingMixin
 from support.pipeline import Pipelines
 
 __version__ = "1.0.0"
 __author__ = "Jack Kirby Cook"
-__all__ = ["ValuationAlgorithm", "ValuationCalculator"]
+__all__ = ["ValuationCalculator"]
 __copyright__ = "Copyright 2026, Jack Kirby Cook"
 __license__ = "MIT License"
 
@@ -41,7 +41,6 @@ def valuation_black76(xt, k, τ, σ, i, b):
     return yo
 
 
-class ValuationAlgorithm(Enum): BLACKSCHOLES, BLACK76 = range(2)
 class ValuationError(Exception): pass
 class ValuationAlgorithmError(ValuationError): pass
 
@@ -66,7 +65,7 @@ class ValuationCalculator(LoggingMixin):
     @ValueDispatcher(locator="algorithm")
     def execute(self, options, /, method, **kwargs): raise ValueError(method)
 
-    @execute.register(ValuationAlgorithm.BLACKSCHOLES)
+    @execute.register(Enumerations.BLACKSCHOLES)
     def blackscholes(self, options, /, **kwargs):
         σ = options[self.volatility].to_numpy(np.float64)
         xo = options["spot"].to_numpy(np.float64)
@@ -77,7 +76,7 @@ class ValuationCalculator(LoggingMixin):
         q = options["dividends"].to_numpy(np.float64)
         return valuation_blackscholes(xo, k, τ, σ, i, r, q)
 
-    @execute.register(ValuationAlgorithm.BLACK76)
+    @execute.register(Enumerations.BLACK76)
     def black76(self, options, /, **kwargs):
         σ = options[self.volatility].to_numpy(np.float64)
         xt = options["forward"].to_numpy(np.float64)
